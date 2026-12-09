@@ -8,6 +8,7 @@
   <!-- Abre la conexión con Apps Script mientras carga la página: ahorra tiempo de la consulta. -->
   <link rel="preconnect" href="https://script.google.com">
   <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
+  <link rel="preload" href="srs-logo.jpg" as="image">
   <style>
     /* Paleta y pantalla de carga del portal de Indicadores (palette.css / loading.css) */
     :root {
@@ -110,10 +111,27 @@
       { girar: true, boton: reintentar });
   }, LIMITE_MS);
 
-  const ctrl = new AbortController();
-  setTimeout(() => ctrl.abort(), ESPERA_MAX);
+  const conLimite = ms => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
 
-  fetch(API + '?f=json&id=' + encodeURIComponent(codigo), { signal: ctrl.signal, cache: 'no-store' })
+  // 1) Rápido: copia de destinos activos publicada por Apps Script en este mismo sitio.
+  //    ?t= evita copias viejas en caché (desactivar un QR se refleja en ~1 min).
+  const rapido = fetch('destinos.json?t=' + Date.now(), { signal: conLimite(2500), cache: 'no-store' })
+    .then(r => (r.ok ? r.json() : null))
+    .then(d => (d && d.destinos && d.destinos[codigo]) || null)
+    .catch(() => null);
+
+  rapido.then(url => {
+    if (url && /^https?:\/\//i.test(url)) {
+      // Contar la visita sin hacer esperar a nadie.
+      try { navigator.sendBeacon(API + '?f=visita&id=' + encodeURIComponent(codigo)); } catch (e) {}
+      clearTimeout(aviso);
+      return ir(url);
+    }
+    consultarAppsScript();   // 2) Código nuevo, inactivo o inexistente: Apps Script decide.
+  });
+
+  function consultarAppsScript() {
+  fetch(API + '?f=json&id=' + encodeURIComponent(codigo), { signal: conLimite(ESPERA_MAX), cache: 'no-store' })
     .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(r => {
       clearTimeout(aviso);
@@ -127,6 +145,7 @@
       if (resuelto) return;
       estado('No pudimos abrir el enlace', 'Revisá tu conexión a internet y volvé a intentarlo.', { boton: reintentar });
     });
+  }
 })();
 </script>
 </body>
